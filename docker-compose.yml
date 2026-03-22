@@ -1,0 +1,64 @@
+version: "3.9"
+
+# ── DevLens Full Stack ────────────────────────────────────────────────────────
+# Starts:
+#   backend  → FastAPI on http://localhost:8000
+#   frontend → Next.js on http://localhost:3000
+#
+# Usage:
+#   docker compose up --build           # start everything
+#   docker compose up --build backend    # backend only
+#   docker compose logs -f backend      # tail logs
+
+services:
+
+  # ── FastAPI Backend ─────────────────────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: devlens-backend
+    restart: unless-stopped
+    user: root
+    ports:
+      - "8000:8000"
+    env_file:
+      - ./backend/.env
+    volumes:
+      # Mount .env at runtime (avoids rebuilding image for config changes)
+      - ./backend/.env:/app/.env:ro
+      # Persistent temp storage for cloned repos
+      - ./backend/repo_cache:/tmp/devlens_repos
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    networks:
+      - devlens-net
+
+  # ── Next.js Frontend ────────────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: devlens-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    env_file:
+      - ./frontend/.env.local
+    environment:
+      # Tell the frontend where the backend lives inside Docker networking
+      - NEXT_PUBLIC_API_URL=http://backend:8000
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - devlens-net
+
+# ── Shared resources ──────────────────────────────────────────────────────────
+networks:
+  devlens-net:
+    driver: bridge
